@@ -2964,12 +2964,17 @@ bool TerminalDisplay::bracketedPasteMode() const
 
 void TerminalDisplay::emitSelection(bool useXselection,bool appendReturn)
 {
+  // Paste Clipboard by simulating keypress events
+  pasteText(QApplication::clipboard()->text(useXselection ? QClipboard::Selection :
+                                                            QClipboard::Clipboard),
+            appendReturn, true);
+}
+
+void TerminalDisplay::pasteText(QString text, bool appendReturn, bool confirmMultiline)
+{
   if ( !_screenWindow )
       return;
 
-  // Paste Clipboard by simulating keypress events
-  QString text = QApplication::clipboard()->text(useXselection ? QClipboard::Selection :
-                                                                 QClipboard::Clipboard);
   if ( ! text.isEmpty() )
   {
     text.replace(QLatin1String("\r\n"), QLatin1String("\n"));
@@ -2980,7 +2985,7 @@ void TerminalDisplay::emitSelection(bool useXselection,bool appendReturn)
         text.replace(regexp, QString());
     }
 
-    if (_confirmMultilinePaste && text.contains(QLatin1Char('\r'))) {
+    if (confirmMultiline && _confirmMultilinePaste && text.contains(QLatin1Char('\r'))) {
         if (!multilineConfirmation(text)) {
             return;
         }

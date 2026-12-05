@@ -14,10 +14,14 @@ privacy and safety features. The shell inside is yours — zsh, bash, fish, unch
   Escape sequences that end a bracketed paste early, invisible or direction-changing
   characters ("Trojan Source") and control characters are stopped and shown; download-and-run,
   `sudo`, `rm -rf /` and writes to disks are held for a look. Clean pastes go straight through.
+  What is pasted is exactly what was checked: the clipboard is not read a second time.
   ![Paste guard](screenshots/paste-guard.png)
 - **Tor tabs** (`Ctrl+Shift+O`, `maze-terminal --tor`) — the shell runs through
-  `entropy-shield-run`, where Tor is the only way out. Needs Entropy Shield 4.3+.
-- **Private tabs** (`Ctrl+Shift+I`, `maze-terminal --incognito`) — no shell history is written.
+  `entropy-shield-run`, where Tor is the only way out. Needs Entropy Shield 4.3+. A link
+  Ctrl+clicked there would open in your usual browser, outside Tor, so you are asked first.
+- **Private tabs** (`Ctrl+Shift+I`, `maze-terminal --incognito`) — no shell history is written,
+  even when your `.zshrc` / `.bashrc` sets `HISTFILE`; fish runs in private mode, and `less`,
+  `node`, Python 3.13+, `sqlite3`, `psql`, `mysql` and `redis-cli` keep no history either.
 - **Root warning** — a tab running a root shell or `sudo` is marked `ROOT`.
 - **Maze OLED window, two layouts** — a vertical session list on the side (default), or tabs on
   top as segments with the terminal in a card and status chips below (☰ → Window → Tabs on the

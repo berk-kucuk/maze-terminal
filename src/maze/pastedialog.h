@@ -20,10 +20,13 @@ public:
 
     // Ask before a risky paste. Returns what the user chose; Cancel unless
     // they chose otherwise — the safe answer is the default one.
-    static Choice ask(const QString &text, const PasteVerdict &verdict, QWidget *parent);
+    // bracketed: whether the text will arrive as one bracketed paste; when it
+    // will not, every line of it runs as it arrives, cleaned or not.
+    static Choice ask(const QString &text, const PasteVerdict &verdict, bool bracketed,
+                      QWidget *parent);
 
 private:
-    PasteDialog(const QString &text, const PasteVerdict &verdict, QWidget *parent);
+    PasteDialog(const QString &text, const PasteVerdict &verdict, bool bracketed, QWidget *parent);
     Choice m_choice = Cancel;
 };
 

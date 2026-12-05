@@ -71,15 +71,23 @@ PasteVerdict PasteGuard::inspect(const QString &text)
     if (escape || control || invisible)
         v.level = PasteVerdict::Danger;
 
+    // An interpreter at the end of a pipe, sudo and its options allowed
+    // before it: "| sh", "| sudo -E bash", "|python3 -".
+    #define MAZE_RUNNER R"((sudo(\s+-\S+)*\s+|doas\s+)?(env\s+)?((ba|z|da|k|fi)?sh|python[0-9.]*|perl|ruby|node|php)\b)"
     static const QRegularExpression pipeToShell(
-        QStringLiteral(R"((curl|wget|fetch)\b[^\n|]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b)"
-                       R"(|\b(ba|z)?sh\s+<\(\s*(curl|wget))"
-                       R"(|eval\s+"?\$\(\s*(curl|wget))"
-                       R"(|base64\s+(-d|--decode)[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b)"),
+        QStringLiteral(R"((curl|wget|fetch|aria2c)\b[^\n|]*\|\s*)" MAZE_RUNNER
+                       R"(|\b((ba|z)?sh|python[0-9.]*|perl|ruby|node)\s+<\(\s*(curl|wget))"
+                       R"(|(eval|source|\.)\s+"?[<$]\(\s*(curl|wget))"
+                       R"(|base64\s+(-d|--decode)[^\n|]*\|\s*)" MAZE_RUNNER),
         QRegularExpression::CaseInsensitiveOption);
+    #undef MAZE_RUNNER
     static const QRegularExpression sudo(QStringLiteral(R"((^|[;&|\s])(sudo|doas|pkexec)\s)"));
-    static const QRegularExpression wipe(
-        QStringLiteral(R"(\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*\s+)+(--no-preserve-root\s+)?(/|~|\$HOME)(\s|/?\*|$))"));
+    // rm, then (anywhere in its arguments) a recursive flag and / or the
+    // home folder as a whole: "rm -rf ~/", "rm -r -f "$HOME"", "rm -fr /*".
+    static const QRegularExpression rmCommand(QStringLiteral(R"((^|[\s;&|(])rm\s+([^\n;&|]*))"));
+    static const QRegularExpression recursive(QStringLiteral(R"((^|\s)(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s|$))"));
+    static const QRegularExpression wholeTree(
+        QStringLiteral(R"((^|\s)(["']?)(/|~|\$HOME|\$\{HOME\})/?\*?\2/?\*?(?=\s|$))"));
     static const QRegularExpression ddDisk(QStringLiteral(R"(\b(dd|mkfs[.\w]*)\b[^\n]*/dev/(sd|nvme|vd|mmcblk))"));
 
     bool caution = false;
@@ -91,7 +99,12 @@ PasteVerdict PasteGuard::inspect(const QString &text)
         v.reasons << tr("It runs a command as root.");
         caution = true;
     }
-    if (wipe.match(body).hasMatch()) {
+    bool wipes = false;
+    for (auto it = rmCommand.globalMatch(body); it.hasNext() && !wipes;) {
+        const QString args = it.next().captured(2);
+        wipes = recursive.match(args).hasMatch() && wholeTree.match(args).hasMatch();
+    }
+    if (wipes) {
         v.reasons << tr("It deletes everything under / or your home folder.");
         caution = true;
     }

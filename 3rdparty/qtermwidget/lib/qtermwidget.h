@@ -246,6 +246,10 @@ public:
      *  every line of a pasted text runs the moment it arrives. (Not on the
      *  plugin interface on purpose: that would change its ABI.) **/
     bool bracketedPasteActive() const;
+    /** Maze: paste a text that was already checked, as pasteClipboard()
+     *  would paste the clipboard — bracketed if the program asked for it —
+     *  without reading the clipboard a second time. **/
+    void pasteText(const QString &text, bool confirmMultiline = true);
 
     /** Set the empty space outside the terminal */
     void setMargin(int) override;

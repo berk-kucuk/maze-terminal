@@ -16,7 +16,8 @@ namespace Maze {
 
 static const int kShownChars = 6000;
 
-PasteDialog::PasteDialog(const QString &text, const PasteVerdict &verdict, QWidget *parent)
+PasteDialog::PasteDialog(const QString &text, const PasteVerdict &verdict, bool bracketed,
+                         QWidget *parent)
     : QDialog(parent)
 {
     const bool danger = verdict.level == PasteVerdict::Danger;
@@ -64,9 +65,18 @@ PasteDialog::PasteDialog(const QString &text, const PasteVerdict &verdict, QWidg
     if (danger) {
         QPushButton *cleaned = buttons->addButton(tr("Paste without hidden characters"),
                                                   QDialogButtonBox::AcceptRole);
-        cleaned->setToolTip(tr("Removes escape sequences, control and invisible characters and "
-                               "the trailing line break, so nothing runs on its own.\n"
-                               "The clipboard is replaced by the cleaned text too."));
+        // Line breaks inside the text stay: without bracketed paste each
+        // line still runs as it arrives, so the tooltip must not promise
+        // otherwise.
+        const bool linesRun = !bracketed && verdict.lines > 1;
+        cleaned->setToolTip(linesRun
+            ? tr("Removes escape sequences, control and invisible characters and the trailing "
+                 "line break.\nThe line breaks inside stay: each of its %n line(s) still runs "
+                 "as it arrives.\nThe clipboard is replaced by the cleaned text too.",
+                 nullptr, verdict.lines)
+            : tr("Removes escape sequences, control and invisible characters and "
+                 "the trailing line break, so nothing runs on its own.\n"
+                 "The clipboard is replaced by the cleaned text too."));
         connect(cleaned, &QPushButton::clicked, this, [this] { m_choice = Cleaned; accept(); });
     }
     QPushButton *asIs = buttons->addButton(danger ? tr("Paste exactly as it is") : tr("Paste"),
@@ -79,9 +89,10 @@ PasteDialog::PasteDialog(const QString &text, const PasteVerdict &verdict, QWidg
     v->addWidget(buttons);
 }
 
-PasteDialog::Choice PasteDialog::ask(const QString &text, const PasteVerdict &verdict, QWidget *parent)
+PasteDialog::Choice PasteDialog::ask(const QString &text, const PasteVerdict &verdict,
+                                     bool bracketed, QWidget *parent)
 {
-    PasteDialog d(text, verdict, parent);
+    PasteDialog d(text, verdict, bracketed, parent);
     d.exec();
     return d.m_choice;
 }

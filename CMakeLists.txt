@@ -11,7 +11,7 @@ include(GNUInstallDirs)
 # qterminal version
 set(QTERMINAL_VERSION "2.4.0")
 # Maze Terminal's own version; QTERMINAL_VERSION stays the upstream base.
-set(MAZE_TERMINAL_VERSION "1.1.1")
+set(MAZE_TERMINAL_VERSION "1.1.2")
 
 option(UPDATE_TRANSLATIONS "Update source translation translations/*.ts files" OFF)
 option(BUILD_TESTS "Builds tests" ON)
@@ -54,6 +54,16 @@ find_package(KF6WindowSystem QUIET)
 if(KF6WindowSystem_FOUND)
     add_definitions(-DHAVE_KWINDOWSYSTEM)
     message(STATUS "Building with KWindowSystem (window blur)")
+endif()
+
+# QtWaylandClient's private API: the only way a Qt app learns that the
+# compositor tiled it (xdg-shell tiled_* states), so a half-screen window gets
+# square corners like a maximised one. Optional — without it, tiling is
+# recognised on X11 only. Private API: rebuild after every qt6 minor update.
+find_package(Qt6 ${QT_MINIMUM_VERSION} QUIET COMPONENTS WaylandClient WaylandClientPrivate)
+if(TARGET Qt6::WaylandClientPrivate)
+    add_definitions(-DHAVE_WAYLAND_TILING)
+    message(STATUS "Building with QtWaylandClient tiling state (square corners when tiled)")
 endif()
 
 # The terminal widget, bundled and built in as a static library.
@@ -193,6 +203,7 @@ target_link_libraries(${EXE_NAME}
     mazetermwidget
     $<$<BOOL:${KF6WindowSystem_FOUND}>:KF6::WindowSystem>
     LayerShellQtInterface
+    $<$<TARGET_EXISTS:Qt6::WaylandClientPrivate>:Qt6::WaylandClientPrivate>
 )
 if(QXT_FOUND)
     target_link_libraries(${EXE_NAME} ${QXT_CORE_LIB} ${QXT_GUI_LIB})

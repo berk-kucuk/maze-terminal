@@ -22,7 +22,7 @@ class TerminalConfig
 
         QString getWorkingDirectory();
         // extraEnv, when given, receives environment entries the shell needs
-        // (a Tor tab's start-up wrapper, see getShell()).
+        // (a private tab's start-up files, see getShell()).
         QStringList getShell(QStringList *extraEnv = nullptr);
         bool hasCommand() const;
 

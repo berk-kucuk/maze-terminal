@@ -168,6 +168,8 @@ private:
     Qt::Edges edgesAt(const QPoint &globalPos) const;
     void toggleMaximized();
     void syncWindowState();
+    bool isTiled() const;
+    bool wantsSquareCorners() const;
     void updateBlur();
     void newTab(const char *action);
     void applyVisibility();

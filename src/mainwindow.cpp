@@ -123,12 +123,22 @@ MainWindow::MainWindow(TerminalConfig &cfg,
         this->enableDropMode();
     }
     else {
+        QSize size;
         if (Properties::Instance()->saveSizeOnExit) {
             if (Properties::Instance()->mainWindowSize.isValid())
-                resize(Properties::Instance()->mainWindowSize);
+                size = Properties::Instance()->mainWindowSize;
         }
         else if (Properties::Instance()->fixedWindowSize.isValid()) {
-            resize(Properties::Instance()->fixedWindowSize);
+            size = Properties::Instance()->fixedWindowSize;
+        }
+        if (size.isValid()) {
+            // Maze: never larger than the screen's free area, less a margin —
+            // the default is wide, and a 1366x768 laptop is narrower still.
+            if (const QScreen *s = screen() ? screen() : QGuiApplication::primaryScreen()) {
+                const QSize room = s->availableGeometry().size() * 0.94;
+                size = size.boundedTo(room).expandedTo(minimumSize());
+            }
+            resize(size);
         }
         if (Properties::Instance()->savePosOnExit && !Properties::Instance()->mainWindowPosition.isNull()
             && QGuiApplication::platformName() != QStringLiteral("wayland")

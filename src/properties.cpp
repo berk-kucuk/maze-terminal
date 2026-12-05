@@ -90,7 +90,13 @@ QFont Properties::defaultFont()
 // Maze: bumped when the window layout changes, so settings saved by an older
 // Maze Terminal get the new window defaults once instead of keeping, say, a
 // fixed tab width the new header no longer suits.
-static const int kMazeUiVersion = 4;
+static const int kMazeUiVersion = 5;
+
+// Maze: the first window. With the session list on the side (the default
+// layout) 1360x800 leaves the terminal about 135 columns of Hack 10 — room
+// for fastfetch's logo and its longest lines (~110 columns) side by side.
+// MainWindow shrinks it to fit a smaller screen.
+static const QSize kDefaultWindowSize(1360, 800);
 
 void Properties::loadSettings()
 {
@@ -108,6 +114,13 @@ void Properties::loadSettings()
         // 4: a shorter drop-down by default.
         if (from < 4)
             m_settings->remove(QLatin1String("DropMode/Height"));
+        // 5: a wider first window. A saved size narrower than the new default
+        // is dropped once, so the next window opens at the new width; a
+        // window made wider on purpose keeps its size.
+        if (from < 5)
+            for (const char *key : {"MainWindow/size", "MainWindow/fixedSize"})
+                if (m_settings->value(QLatin1String(key)).toSize().width() < kDefaultWindowSize.width())
+                    m_settings->remove(QLatin1String(key));
         m_settings->setValue(QLatin1String("MazeUiVersion"), kMazeUiVersion);
     }
 
@@ -126,11 +139,11 @@ void Properties::loadSettings()
     //Legacy font setting
     font = qvariant_cast<QFont>(m_settings->value(QLatin1String("font"), font));
 
-    // Maze: a first window of about 140x40 cells instead of 600x400.
+    // Maze: a first window of about 135x40 cells instead of 600x400.
     mainWindowSize = m_settings->value(QLatin1String("MainWindow/size")).toSize();
     if (!mainWindowSize.isValid())
-        mainWindowSize = QSize(1200, 760);
-    fixedWindowSize = m_settings->value(QLatin1String("MainWindow/fixedSize"), QSize(1200, 760)).toSize().expandedTo(QSize(300, 200));
+        mainWindowSize = kDefaultWindowSize;
+    fixedWindowSize = m_settings->value(QLatin1String("MainWindow/fixedSize"), kDefaultWindowSize).toSize().expandedTo(QSize(300, 200));
     mainWindowPosition = m_settings->value(QLatin1String("MainWindow/pos")).toPoint();
     mainWindowState = m_settings->value(QLatin1String("MainWindow/state")).toByteArray();
 

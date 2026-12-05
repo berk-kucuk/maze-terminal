@@ -27,10 +27,15 @@
 #include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QScreen>
 #include <QWindow>
 
 #ifdef HAVE_KWINDOWSYSTEM
 #include <KWindowEffects>
+#endif
+
+#ifdef HAVE_WAYLAND_TILING
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
 #endif
 
 namespace Maze {
@@ -54,7 +59,10 @@ QMainWindow { background: transparent; }
     border-radius: 12px;
 }
 #MazeRoot[glass="false"] { background: #0a0a0b; }
-#MazeRoot[maximized="true"] { border: none; border-radius: 0px; }
+/* Maximised, full screen, tiled or framed (Chrome::syncWindowState). Not
+   "maximized": QWidget has a read-only property of that name, so setting it
+   does nothing and the rule would only ever match a maximised window. */
+#MazeRoot[squareCorners="true"] { border: none; border-radius: 0px; }
 
 /* B: the terminal sits in a card. */
 #MazeCard {
@@ -1082,6 +1090,9 @@ void Chrome::applyVisibility()
 
     // The drop-down has no footer: a margin under the card instead.
     m_cardRowLayout->setContentsMargins(full ? 0 : 12, 0, full ? 0 : 12, m_dropDown && !full ? 12 : 0);
+    // Tabs on the side: without the status bar the terminal would reach the
+    // window's bottom-right corner and cover its rounding with a square one.
+    m_sideTermLayout->setContentsMargins(0, 0, 0, m_dropDown && !full ? kRadius : 0);
     m_cardLayout->setContentsMargins(full ? 0 : 4, full ? 0 : 4, full ? 0 : 4, full ? 0 : 4);
     if (m_card->property("flat").toBool() != full)
     {
@@ -1110,6 +1121,11 @@ void Chrome::setFrameless(bool frameless)
 
 void Chrome::refresh()
 {
+    // Tiling can change with no resize (a window tiled at the size it had)
+    // and Qt sends no event for it, so look here too.
+    if (wantsSquareCorners() != m_root->property("squareCorners").toBool())
+        syncWindowState();
+
     const QList<TabInfo> tabs = m_hooks.tabs();
     const int current = m_hooks.current();
     if (tabs != m_lastTabs || current != m_lastCurrent)
@@ -1161,11 +1177,57 @@ void Chrome::toggleMaximized()
         m_window->showMaximized();
 }
 
+// Whether the compositor has tiled the window: snapped to half or a quarter
+// of the screen, or placed in a tile layout. Qt has no window state for it.
+bool Chrome::isTiled() const
+{
+    if (m_window->isMaximized() || m_window->isFullScreen())
+        return false;
+    QWindow *h = m_window->windowHandle();
+    if (!h || !h->handle())
+        return false;
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+    {
+#ifdef HAVE_WAYLAND_TILING
+        // Wayland: the compositor says so in the xdg-shell configure event.
+        auto *w = dynamic_cast<QtWaylandClient::QWaylandWindow *>(h->handle());
+        if (!w)
+            return false;
+        return w->toplevelWindowTilingStates() != QtWaylandClient::QWaylandWindow::WindowNoState;
+#else
+        return false;   // a Wayland client cannot see where it is on screen
+#endif
+    }
+    // X11: the window knows its place. Tiled = it spans the whole free height
+    // (left/right halves) or width (top/bottom halves) and sits on that edge.
+    const QScreen *screen = h->screen();
+    if (!screen)
+        return false;
+    const QRect area = screen->availableGeometry();
+    const QRect g = m_window->frameGeometry();
+    const int slack = 2;
+    auto near = [slack](int a, int b) { return qAbs(a - b) <= slack; };
+    const bool fullHeight = near(g.top(), area.top()) && near(g.bottom(), area.bottom());
+    const bool fullWidth = near(g.left(), area.left()) && near(g.right(), area.right());
+    const bool onSide = near(g.left(), area.left()) || near(g.right(), area.right());
+    const bool onTopOrBottom = near(g.top(), area.top()) || near(g.bottom(), area.bottom());
+    return (fullHeight && onSide) || (fullWidth && onTopOrBottom);
+}
+
+// Maximised, full screen, tiled or with a system frame, the window has square
+// corners and no edge, so it meets the screen edges and its neighbours exactly.
+bool Chrome::wantsSquareCorners() const
+{
+    // The drop-down is a layer-shell surface: never framed by the system and
+    // never tiled, so its four corners stay round unless it fills the screen.
+    if (m_dropDown)
+        return m_window->isFullScreen();
+    return m_window->isMaximized() || m_window->isFullScreen() || !m_frameless || isTiled();
+}
+
 void Chrome::syncWindowState()
 {
-    // Maximised, full screen or with a system frame, the window has square
-    // corners and no edge, so it meets the screen edges exactly.
-    const bool max = m_window->isMaximized() || m_window->isFullScreen() || !m_frameless;
+    const bool max = wantsSquareCorners();
     m_rootLayout->setContentsMargins(max ? 0 : 1, max ? 0 : 1, max ? 0 : 1, max ? 0 : 1);
     applyVisibility();
     for (QAbstractButton *b : std::as_const(m_maximizeButtons))
@@ -1173,11 +1235,14 @@ void Chrome::syncWindowState()
         static_cast<GlyphButton *>(b)->setGlyph(m_window->isMaximized() ? GlyphButton::Restore : GlyphButton::Maximize);
         b->setToolTip(m_window->isMaximized() ? tr("Restore") : tr("Maximize"));
     }
-    if (m_root->property("maximized").toBool() != max)
+    if (m_root->property("squareCorners").toBool() != max)
     {
-        m_root->setProperty("maximized", max);
+        m_root->setProperty("squareCorners", max);
         m_root->style()->unpolish(m_root);
         m_root->style()->polish(m_root);
+        // Tiling can come without a resize, so nothing else would repaint
+        // the frame: the old round corners would stay on screen.
+        m_root->update();
     }
     updateBlur();
 }
@@ -1193,7 +1258,7 @@ void Chrome::updateBlur()
         KWindowEffects::enableBlurBehind(h, false);
         return;
     }
-    const bool square = m_root->property("maximized").toBool();
+    const bool square = m_root->property("squareCorners").toBool();
     QPainterPath path;
     path.addRoundedRect(QRectF(m_window->rect()), square ? 0 : kRadius, square ? 0 : kRadius);
     KWindowEffects::enableBlurBehind(h, true, QRegion(path.toFillPolygon().toPolygon()));
@@ -1234,8 +1299,17 @@ bool Chrome::eventFilter(QObject *obj, QEvent *event)
     {
         if (type == QEvent::WindowStateChange)
             syncWindowState();
-        else if (type == QEvent::Resize || type == QEvent::Show)
-            QTimer::singleShot(0, this, &Chrome::updateBlur);
+        else if (type == QEvent::Resize || type == QEvent::Show || type == QEvent::Move)
+        {
+            // Tiling comes with a resize (or, on X11, a move) but no state
+            // change: look again once the new geometry has settled.
+            QTimer::singleShot(0, this, [this] {
+                if (wantsSquareCorners() != m_root->property("squareCorners").toBool())
+                    syncWindowState();
+                else
+                    updateBlur();
+            });
+        }
         return false;
     }
 

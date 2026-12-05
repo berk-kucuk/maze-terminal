@@ -590,6 +590,11 @@ bool QTermWidget::bracketedPasteActive() const
     return d->bracketedPasteMode() && !d->bracketedPasteModeIsDisabled();
 }
 
+void QTermWidget::pasteText(const QString &text, bool confirmMultiline)
+{
+    m_impl->m_terminalDisplay->pasteText(text, false, confirmMultiline);
+}
+
 void QTermWidget::copyClipboard()
 {
     m_impl->m_terminalDisplay->copyClipboard();

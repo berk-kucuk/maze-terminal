@@ -21,6 +21,7 @@
 #include <QPainter>
 #include <QDesktopServices>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QAbstractButton>
 #include <QMouseEvent>
 #include <cassert>
@@ -87,7 +88,19 @@ TermWidgetImpl::TermWidgetImpl(TerminalConfig &cfg, QWidget * parent)
         // bash and zsh both write history to $HISTFILE (oh-my-zsh only sets
         // it when it is empty), so nothing typed here reaches the disk. A Tor
         // tab is private too: what was run over Tor stays off the disk.
-        env << QStringLiteral("HISTFILE=/dev/null") << QStringLiteral("MAZE_INCOGNITO=1");
+        env << QStringLiteral("HISTFILE=/dev/null") << QStringLiteral("MAZE_INCOGNITO=1")
+            // The shell's own files may set HISTFILE again; for zsh and bash
+            // the private start-up files (TerminalConfig::getShell) turn it
+            // back off after them. fish keeps no history in private mode.
+            << QStringLiteral("fish_private_mode=1")
+            // Programs that keep a history file of their own.
+            << QStringLiteral("LESSHISTFILE=-")
+            << QStringLiteral("NODE_REPL_HISTORY=")
+            << QStringLiteral("PYTHON_HISTORY=/dev/null")   // Python 3.13+
+            << QStringLiteral("SQLITE_HISTORY=/dev/null")
+            << QStringLiteral("PSQL_HISTORY=/dev/null")
+            << QStringLiteral("MYSQL_HISTFILE=/dev/null")
+            << QStringLiteral("REDISCLI_HISTFILE=/dev/null");
     }
     env << mazeEnv;
     setEnvironment(env);
@@ -99,8 +112,9 @@ TermWidgetImpl::TermWidgetImpl(TerminalConfig &cfg, QWidget * parent)
 
     if(Properties::Instance()->swapMouseButtons2and3)
     {
+        // Through the paste guard, like a middle click.
         connect(this, &QWidget::customContextMenuRequested,
-                this, &TermWidgetImpl::pasteSelection);
+                this, [this] { guardedPaste(true); });
     }
     else
     {
@@ -118,29 +132,33 @@ void TermWidgetImpl::guardedPaste(bool selection)
 {
     const QClipboard::Mode mode = selection ? QClipboard::Selection : QClipboard::Clipboard;
     const QString text = QApplication::clipboard()->text(mode);
-    auto paste = [this, selection] { selection ? pasteSelection() : pasteClipboard(); };
     if (!Properties::Instance()->mazePasteGuard || text.isEmpty())
     {
-        paste();
+        selection ? pasteSelection() : pasteClipboard();
         return;
     }
     const Maze::PasteVerdict verdict = verdictFor(text, bracketedPasteActive());
     if (verdict.level == Maze::PasteVerdict::Clean)
     {
-        paste();
+        pasteText(text);
         return;
     }
-    switch (Maze::PasteDialog::ask(text, verdict, window()))
+    // From here on the text that was checked is the text that is pasted.
+    // The clipboard is not read again: while the dialog is open any program
+    // can replace it, and the user would approve one text and get another.
+    switch (Maze::PasteDialog::ask(text, verdict, bracketedPasteActive(), window()))
     {
     case Maze::PasteDialog::AsIs:
-        paste();
+        pasteText(text, false);
         break;
     case Maze::PasteDialog::Cleaned:
-        // Through the clipboard, so the library still wraps it in bracketed
-        // paste; and the poisoned text is not left there to paste elsewhere.
-        QApplication::clipboard()->setText(Maze::PasteGuard::clean(text), mode);
-        paste();
+    {
+        const QString cleaned = Maze::PasteGuard::clean(text);
+        // The poisoned text is not left on the clipboard to paste elsewhere.
+        QApplication::clipboard()->setText(cleaned, mode);
+        pasteText(cleaned, false);
         break;
+    }
     case Maze::PasteDialog::Cancel:
         break;
     }
@@ -152,23 +170,52 @@ Maze::PasteVerdict TermWidgetImpl::verdictFor(const QString &text, bool brackete
     return Maze::PasteGuard::inspect(text, bracketed);
 }
 
-bool TermWidgetImpl::guardedDrop(const QString &text)
+QString TermWidgetImpl::dropText(const QMimeData *md)
+{
+    // What the library would type for this drop: files and links as quoted
+    // words, anything else as it is.
+    if (!md->hasUrls())
+        return md->text();
+    QString out;
+    const QList<QUrl> urls = md->urls();
+    for (const QUrl &url : urls)
+    {
+        QString word = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        const QChar q(QLatin1Char('\''));
+        out += q + word.replace(q, QLatin1String("'\\''")) + q + QLatin1Char(' ');
+    }
+    return out;
+}
+
+bool TermWidgetImpl::guardedDrop(const QMimeData *md)
 {
     // Returns true when the drop was handled here (and must not reach the
-    // library, which would send the text unbracketed).
-    if (!Properties::Instance()->mazePasteGuard || text.isEmpty())
+    // library). A file name can hold a line break or an escape sequence as
+    // well as a text can, so dropped files are checked too.
+    if (!Properties::Instance()->mazePasteGuard || !md || !(md->hasText() || md->hasUrls()))
         return false;
-    // A drop is sent unbracketed whatever the program asked for (see below).
-    const Maze::PasteVerdict verdict = verdictFor(text, false);
+    const QString text = dropText(md);
+    if (text.isEmpty())
+        return false;
+    const bool bracketed = bracketedPasteActive();
+    const Maze::PasteVerdict verdict = verdictFor(text, bracketed);
     if (verdict.level == Maze::PasteVerdict::Clean)
-        return false;
-    switch (Maze::PasteDialog::ask(text, verdict, window()))
+    {
+        // A clean text drop is pasted like a paste, bracketed when the
+        // program asked for it (the library would type it in unbracketed).
+        if (md->hasUrls())
+            return false;
+        pasteText(text);
+        setFocus();
+        return true;
+    }
+    switch (Maze::PasteDialog::ask(text, verdict, bracketed, window()))
     {
     case Maze::PasteDialog::AsIs:
-        sendText(text);
+        pasteText(text, false);
         break;
     case Maze::PasteDialog::Cleaned:
-        sendText(Maze::PasteGuard::clean(text));
+        pasteText(Maze::PasteGuard::clean(text), false);
         break;
     case Maze::PasteDialog::Cancel:
         break;
@@ -341,9 +388,31 @@ void TermWidgetImpl::zoomReset()
 }
 
 void TermWidgetImpl::activateUrl(const QUrl & url, bool fromContextMenu) {
-    if (QApplication::keyboardModifiers() & Qt::ControlModifier || fromContextMenu) {
-        QDesktopServices::openUrl(url);
+    if (!(QApplication::keyboardModifiers() & Qt::ControlModifier || fromContextMenu))
+        return;
+    // A Tor tab's shell has no way out but Tor; the browser that opens the
+    // link does — it would fetch the address over the normal connection.
+    // A local file or an e-mail address goes no further than this computer.
+    const bool network = !url.isLocalFile() && url.scheme() != QLatin1String("mailto");
+    if (m_kind == MazeKind::Tor && network)
+    {
+        QMessageBox box(QMessageBox::Warning, tr("Open this link outside Tor?"),
+                        tr("This is a Tor tab, but the link would open in your usual browser, "
+                           "over your normal connection — not through Tor.\n\n%1")
+                            .arg(url.toDisplayString()),
+                        QMessageBox::NoButton, window());
+        QPushButton *copy = box.addButton(tr("Copy link"), QMessageBox::AcceptRole);
+        QPushButton *open = box.addButton(tr("Open outside Tor"), QMessageBox::DestructiveRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(copy);
+        box.exec();
+        if (box.clickedButton() == copy)
+            QApplication::clipboard()->setText(url.toString());
+        else if (box.clickedButton() == open)
+            QDesktopServices::openUrl(url);
+        return;
     }
+    QDesktopServices::openUrl(url);
 }
 
 void TermWidgetImpl::bell() {
@@ -383,7 +452,7 @@ bool TermWidget::eventFilter(QObject * /*obj*/, QEvent * ev)
     {
         auto *drop = static_cast<QDropEvent*>(ev);
         const QMimeData *md = drop->mimeData();
-        if (md && md->hasText() && !md->hasUrls() && impl()->guardedDrop(md->text()))
+        if (impl()->guardedDrop(md))
         {
             drop->acceptProposedAction();
             return true;
@@ -516,7 +585,7 @@ void TermWidget::sendText(const QString& text)
         verdict.level = Maze::PasteVerdict::Caution;
     verdict.reasons.prepend(tr("Another program is asking to type this into the terminal "
                                "(over D-Bus). Allow it only if you started that yourself."));
-    switch (Maze::PasteDialog::ask(text, verdict, window()))
+    switch (Maze::PasteDialog::ask(text, verdict, false, window()))
     {
     case Maze::PasteDialog::AsIs:
         impl()->sendText(text);

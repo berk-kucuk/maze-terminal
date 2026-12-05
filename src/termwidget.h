@@ -25,6 +25,7 @@
 #include "maze/pasteguard.h"
 
 #include <QAction>
+#include <QMimeData>
 #include "dbusaddressable.h"
 
 #ifdef HAVE_LIBCANBERRA
@@ -54,7 +55,8 @@ class TermWidgetImpl : public QTermWidget
         // the X selection (middle click) and text dropped on the terminal.
         // Clean text is pasted at once; anything else is shown first.
         void guardedPaste(bool selection);
-        bool guardedDrop(const QString &text);
+        bool guardedDrop(const QMimeData *md);
+        static QString dropText(const QMimeData *md);
         // PasteGuard's verdict, plus what only the terminal knows: a text of
         // several lines that arrives unbracketed runs line by line.
         Maze::PasteVerdict verdictFor(const QString &text, bool bracketed) const;

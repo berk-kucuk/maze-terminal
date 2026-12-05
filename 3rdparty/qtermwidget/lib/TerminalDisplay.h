@@ -206,6 +206,12 @@ public:
 
     void emitSelection(bool useXselection,bool appendReturn);
 
+    /** Maze: paste this text the way emitSelection() pastes the clipboard
+     *  (line breaks, trimming, bracketing, motion after paste), without
+     *  reading the clipboard again: the text pasted is the text that was
+     *  checked. confirmMultiline: ask "Paste multiline text?" if enabled. **/
+    void pasteText(QString text, bool appendReturn, bool confirmMultiline);
+
     /** change and wrap text corresponding to paste mode **/
     void bracketText(QString& text) const;
 
