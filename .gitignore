@@ -17,3 +17,7 @@ compile_commands.json
 .kdev4/
 *~
 *.swp
+
+# --- Build artifacts, caches and local files ---
+.env
+*.log
