@@ -240,6 +240,7 @@ void Properties::loadSettings()
     mazePasteGuard = m_settings->value(QLatin1String("MazePasteGuard"), true).toBool();
     mazeLayout = qBound(0, m_settings->value(QLatin1String("MazeLayout"), 1).toInt(), 1);
     mazeGlass = m_settings->value(QLatin1String("MazeGlass"), true).toBool();
+    mazeLanguage = m_settings->value(QLatin1String("MazeLanguage"), QStringLiteral("system")).toString();
     trimPastedTrailingNewlines = m_settings->value(QLatin1String("TrimPastedTrailingNewlines"), false).toBool();
     wordCharacters = m_settings->value(QLatin1String("WordCharacters"), QLatin1String(":@-./_~")).toString();
 
@@ -370,6 +371,7 @@ void Properties::saveSettings()
     m_settings->setValue(QLatin1String("MazePasteGuard"), mazePasteGuard);
     m_settings->setValue(QLatin1String("MazeLayout"), mazeLayout);
     m_settings->setValue(QLatin1String("MazeGlass"), mazeGlass);
+    m_settings->setValue(QLatin1String("MazeLanguage"), mazeLanguage);
     m_settings->setValue(QLatin1String("TrimPastedTrailingNewlines"), trimPastedTrailingNewlines);
     m_settings->setValue(QLatin1String("WordCharacters"), wordCharacters);
 

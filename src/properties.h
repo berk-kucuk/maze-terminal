@@ -131,6 +131,7 @@ class Properties
         bool mazePasteGuard;  // Maze Terminal: check pastes before the shell sees them
         int mazeLayout;       // Maze Terminal: 0 tabs on top, 1 tabs on the side (default)
         bool mazeGlass;       // Maze Terminal: blur the desktop behind the window
+        QString mazeLanguage; // Maze Terminal: "system" (default) or a language code
         bool trimPastedTrailingNewlines;
         QString wordCharacters;
 

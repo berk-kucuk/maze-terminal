@@ -34,6 +34,7 @@
 
 #include "mainwindow.h"
 #include "maze/chrome.h"
+#include "maze/language.h"
 #include "qterminalapp.h"
 #include "qterminalutils.h"
 #include "terminalconfig.h"
@@ -199,26 +200,8 @@ int main(int argc, char *argv[])
     if (QIcon::themeName().isEmpty())
         QIcon::setThemeName(QStringLiteral("QTerminal"));
 
-    // translations
-
-    // install the translations built-into Qt itself
-    QTranslator qtTranslator;
-    if (qtTranslator.load(QStringLiteral("qt_") + QLocale::system().name(), QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
-    {
-        app->installTranslator(&qtTranslator);
-    }
-
-    QTranslator translator;
-    bool installTr = false;
-    QString fname = QString::fromLatin1("qterminal_%1.qm").arg(QLocale::system().name().left(5));
-#ifdef TRANSLATIONS_DIR
-    //qDebug() << "TRANSLATIONS_DIR: Loading translation file" << fname << "from dir" << TRANSLATIONS_DIR;
-    installTr = translator.load(fname, QString::fromUtf8(TRANSLATIONS_DIR), QStringLiteral("_"));
-#endif
-    if (installTr)
-    {
-        app->installTranslator(&translator);
-    }
+    // translations: the language chosen in Preferences, or the system's
+    Maze::installLanguage(app, Properties::Instance()->mazeLanguage);
 
     TerminalConfig initConfig = TerminalConfig(workdir, shell_command);
     initConfig.setMazeKind(g_mazeKind);

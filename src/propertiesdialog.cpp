@@ -24,10 +24,13 @@
 #include <QMessageBox>
 #include <QScreen>
 #include <QWindow>
+#include <QUrl>
+#include <QUrlQuery>
 
 #include "propertiesdialog.h"
 #include "properties.h"
 #include "fontdialog.h"
+#include "maze/language.h"
 #include "config.h"
 #include "qterminalapp.h"
 
@@ -309,6 +312,22 @@ PropertiesDialog::PropertiesDialog(QWidget *parent)
     mazePasteGuardCheckBox->setChecked(Properties::Instance()->mazePasteGuard);
     mazeLayoutComboBox->setCurrentIndex(Properties::Instance()->mazeLayout);
     mazeGlassCheckBox->setChecked(Properties::Instance()->mazeGlass);
+    Maze::fillLanguageCombo(mazeLanguageComboBox, Properties::Instance()->mazeLanguage);
+    {
+        // Nobody reviews every language before a release, so ask the people
+        // who read it every day. The issue title names the language it is about.
+        QUrl report(QStringLiteral("https://github.com/berk-kucuk/maze-terminal/issues/new"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("title"),
+                           QStringLiteral("[%1] Translation: ")
+                               .arg(Maze::resolveLanguage(Properties::Instance()->mazeLanguage)));
+        report.setQuery(query);
+        mazeTranslationReport->setText(
+            tr("Spotted a wrong or awkward translation? Please let us know — every report helps.").toHtmlEscaped()
+            + QStringLiteral("<br><a href=\"%1\">%2</a>")
+                  .arg(report.toString(QUrl::FullyEncoded).toHtmlEscaped(),
+                       tr("Report a translation issue").toHtmlEscaped()));
+    }
 
     // save the size on canceling too (it's saved on accepting by apply())
     connect(this, &QDialog::rejected, [this] {
@@ -421,6 +440,7 @@ void PropertiesDialog::apply()
     Properties::Instance()->mazePasteGuard = mazePasteGuardCheckBox->isChecked();
     Properties::Instance()->mazeLayout = mazeLayoutComboBox->currentIndex();
     Properties::Instance()->mazeGlass = mazeGlassCheckBox->isChecked();
+    Properties::Instance()->mazeLanguage = mazeLanguageComboBox->currentData().toString();
     Properties::Instance()->wordCharacters = wordCharactersLineEdit->text();
 
     int autoDelay = mouseAutoHideSpinBox->value();

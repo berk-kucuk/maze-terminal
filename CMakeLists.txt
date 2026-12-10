@@ -90,6 +90,7 @@ set(QTERM_SRC
     src/maze/pasteguard.cpp
     src/maze/pastedialog.cpp
     src/maze/chrome.cpp
+    src/maze/language.cpp
     src/mainwindow.cpp
     src/tabbar.cpp
     src/tabwidget.cpp
