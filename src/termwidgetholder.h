@@ -67,6 +67,10 @@ class TermWidgetHolder : public QWidget
 
         bool hasRunningProcess() const;
 
+        // Maze: pane headers show when the tab is split, and always in the
+        // split layout (Preferences → Window → Tabs: split panes).
+        void updatePaneHeaders();
+
         #ifdef HAVE_QDBUS
         QDBusObjectPath getActiveTerminal();
         QList<QDBusObjectPath> getTerminals();

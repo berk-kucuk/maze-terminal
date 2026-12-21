@@ -68,7 +68,7 @@ class GlyphButton : public QAbstractButton
 {
     Q_OBJECT
 public:
-    enum Glyph { Plus, Chevron, Menu, Minimize, Maximize, Restore, Close };
+    enum Glyph { Plus, Chevron, Menu, Minimize, Maximize, Restore, Close, Eye, EyeOff, SplitSide, SplitDown };
     GlyphButton(Glyph glyph, QWidget *parent = nullptr);
     void setGlyph(Glyph glyph);
     void setFramed(bool framed) { m_framed = framed; update(); }
@@ -128,12 +128,13 @@ private:
 
 // The window: header, the terminal in its frame, the footer; frameless,
 // with its own window buttons, moved by its empty space and resized by its
-// edges. Two layouts, chosen in Preferences → Window.
+// edges. Four layouts, chosen in Preferences → Window.
 class Chrome : public QObject
 {
     Q_OBJECT
 public:
-    enum Layout { TopTabs = 0, SideTabs = 1 };
+    enum Layout { TopTabs = 0, SideTabs = 1, BottomBar = 2, SplitPanes = 3 };
+    static Layout layoutFromIndex(int index);
 
     struct Hooks
     {
@@ -144,6 +145,7 @@ public:
         std::function<void(int)> rename;
         std::function<StatusInfo()> status;
         std::function<QAction *(const char *name)> action;
+        std::function<bool()> textHidden;   // the window's hide mode
     };
 
     Chrome(QMainWindow *window, QWidget *terminals, const QList<QMenu *> &menus, Hooks hooks);
@@ -167,11 +169,13 @@ private:
     QLabel *chip(QWidget *parent, const QString &name = QString());
     Qt::Edges edgesAt(const QPoint &globalPos) const;
     void toggleMaximized();
+    void minimize();
     void syncWindowState();
     bool isTiled() const;
     bool wantsSquareCorners() const;
     void updateBlur();
     void newTab(const char *action);
+    GlyphButton *actionButton(QWidget *parent, GlyphButton::Glyph glyph, const char *action, const QString &tip);
     void applyVisibility();
 
     QMainWindow *m_window;
@@ -197,6 +201,10 @@ private:
     QBoxLayout *m_cardLayout;
     QWidget *m_topFooter;
     QLabel *m_chipProgram, *m_chipCwd, *m_chipBranch, *m_chipMode, *m_chipGuard, *m_chipSize;
+    // Bottom bar layout: the header moves under the card and takes the
+    // program and size with it; split and hide buttons in the header.
+    QLabel *m_barChipProgram, *m_barChipSize;
+    QList<GlyphButton *> m_hideButtons;
     // Side layout (A)
     QWidget *m_sideTop;
     QLabel *m_crumb;
@@ -211,6 +219,7 @@ private:
 
     Layout m_layout = TopTabs;
     bool m_glass = true;
+    bool m_minimizing = false;   // blur stays off until the window is active again
     bool m_frameless = false;
     bool m_cursorSet = false;
     QList<TabInfo> m_lastTabs;

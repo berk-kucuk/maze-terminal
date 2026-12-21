@@ -238,7 +238,7 @@ void Properties::loadSettings()
 
     confirmMultilinePaste = m_settings->value(QLatin1String("ConfirmMultilinePaste"), false).toBool();
     mazePasteGuard = m_settings->value(QLatin1String("MazePasteGuard"), true).toBool();
-    mazeLayout = qBound(0, m_settings->value(QLatin1String("MazeLayout"), 1).toInt(), 1);
+    mazeLayout = qBound(0, m_settings->value(QLatin1String("MazeLayout"), 1).toInt(), 3);
     mazeGlass = m_settings->value(QLatin1String("MazeGlass"), true).toBool();
     mazeLanguage = m_settings->value(QLatin1String("MazeLanguage"), QStringLiteral("system")).toString();
     trimPastedTrailingNewlines = m_settings->value(QLatin1String("TrimPastedTrailingNewlines"), false).toBool();

@@ -210,6 +210,15 @@ void MainWindow::enableDropMode()
                 m_layerWindow->setAnchors(anchors);
                 m_layerWindow->setScope(QStringLiteral("dropdown_terminal"));
                 m_layerWindow->setScreenConfiguration(LayerShellQt::Window::ScreenConfiguration::ScreenFromCompositor);
+                // Maze: KWin picks the screen the drop-down opens on, and Qt
+                // only learns which one after it is shown. Size it again for
+                // that screen, or with two screens of different sizes it would
+                // open with the margins of the other one: a different size
+                // every time.
+                connect(win, &QWindow::screenChanged, this, [this] {
+                    if (isVisible())
+                        applyLayerMargins();
+                });
             }
         }
     }
@@ -332,6 +341,13 @@ void MainWindow::setup_ActionsMenu_Actions()
 
     setup_Action(SPLIT_VERTICAL, new QAction(tr("Split Vie&w Left-Right"), settingOwner),
                  nullptr, consoleTabulator, SLOT(splitVertically()), menu_Actions);
+
+    // Maze: hide mode. Blurs the terminals of the current tab so the people
+    // around cannot read them; typing still works, and other tabs are untouched.
+    QAction *hideTextAction = new QAction(tr("&Hide Terminal Text"), settingOwner);
+    hideTextAction->setCheckable(true);
+    hideTextAction->setChecked(mazeTabHidden());
+    setup_Action(MAZE_HIDE_TEXT, hideTextAction, MAZE_HIDE_TEXT_SHORTCUT, this, SLOT(toggleMazeHideText()), menu_Actions);
 
     data.setValue(checkSubterminals);
 
@@ -475,11 +491,25 @@ void MainWindow::setup_ViewMenu_Actions()
                  nullptr, this, SLOT(toggleBorderless()), menu_Window);
 
     // Maze: the window layout and the glass frame, one click away.
-    QAction *sideTabsAction = new QAction(tr("Tabs on the &Side"), settingOwner);
-    sideTabsAction->setCheckable(true);
-    sideTabsAction->setChecked(Properties::Instance()->mazeLayout == 1);
-    sideTabsAction->setVisible(!m_dropMode);
-    setup_Action("Maze Side Tabs", sideTabsAction, nullptr, this, SLOT(toggleMazeSideTabs()), menu_Window);
+    QMenu *layoutMenu = new QMenu(tr("&Layout"), menu_Window);
+    auto *layoutGroup = new QActionGroup(layoutMenu);
+    const struct { const char *name; QString text; int layout; } layouts[] = {
+        {"Maze Layout Top", tr("Tabs on &Top"), 0},
+        {"Maze Layout Side", tr("Tabs on the &Side"), 1},
+        {"Maze Layout Bottom", tr("&Bottom Bar"), 2},
+        {"Maze Layout Split", tr("S&plit Panes"), 3},
+    };
+    for (const auto &l : layouts)
+    {
+        QAction *a = new QAction(l.text, settingOwner);
+        a->setCheckable(true);
+        a->setChecked(Properties::Instance()->mazeLayout == l.layout);
+        layoutGroup->addAction(a);
+        setup_Action(l.name, a, nullptr, nullptr, nullptr, layoutMenu);
+        const int layout = l.layout;
+        connect(a, &QAction::triggered, this, [this, layout] { setMazeLayout(layout); });
+    }
+    menu_Window->addMenu(layoutMenu)->setVisible(!m_dropMode);
     QAction *glassAction = new QAction(tr("&Glass Frame"), settingOwner);
     glassAction->setCheckable(true);
     glassAction->setChecked(Properties::Instance()->mazeGlass);
@@ -662,6 +692,13 @@ void MainWindow::setupMazeChrome()
     hooks.rename = [this](int i) { consoleTabulator->renameSession(i); };
     hooks.status = [this] { return mazeStatus(); };
     hooks.action = [this](const char *name) { return actions.value(QLatin1String(name)); };
+    hooks.textHidden = [this] {
+        const bool hidden = mazeTabHidden();
+        // The menu's check follows the current tab too.
+        if (QAction *a = actions.value(QLatin1String(MAZE_HIDE_TEXT)))
+            a->setChecked(hidden);
+        return hidden;
+    };
     m_chrome = new Maze::Chrome(this, consoleTabulator,
                                 {menu_File, menu_Edit, menu_Actions, menu_Window, menu_Help},
                                 std::move(hooks));
@@ -740,13 +777,47 @@ Maze::StatusInfo MainWindow::mazeStatus()
     return s;
 }
 
-void MainWindow::toggleMazeSideTabs()
+void MainWindow::setMazeLayout(int layout)
 {
-    Properties::Instance()->mazeLayout = actions[QStringLiteral("Maze Side Tabs")]->isChecked() ? 1 : 0;
+    Properties::Instance()->mazeLayout = layout;
     Properties::Instance()->saveSettings();
     if (m_chrome)
-        m_chrome->setLayoutStyle(Properties::Instance()->mazeLayout == 1 ? Maze::Chrome::SideTabs
-                                                                         : Maze::Chrome::TopTabs);
+        m_chrome->setLayoutStyle(Maze::Chrome::layoutFromIndex(layout));
+    // The split layout always shows the pane headers.
+    for (int i = 0; i < consoleTabulator->count(); ++i)
+        if (auto *holder = qobject_cast<TermWidgetHolder*>(consoleTabulator->widget(i)))
+            holder->updatePaneHeaders();
+}
+
+// A tab is hidden when all of its panes are.
+bool MainWindow::mazeTabHidden() const
+{
+    TermWidgetHolder *holder = consoleTabulator ? consoleTabulator->terminalHolder() : nullptr;
+    if (!holder)
+        return false;
+    const auto terms = holder->findChildren<TermWidget*>();
+    if (terms.isEmpty())
+        return false;
+    for (TermWidget *t : terms)
+        if (!t->isTextHidden())
+            return false;
+    return true;
+}
+
+void MainWindow::toggleMazeHideText()
+{
+    // Only the current tab: the others stay as they are, so work goes on there.
+    TermWidgetHolder *holder = consoleTabulator->terminalHolder();
+    if (!holder)
+        return;
+    const bool hidden = !mazeTabHidden();
+    const auto terms = holder->findChildren<TermWidget*>();
+    for (TermWidget *t : terms)
+        t->setTextHidden(hidden);
+    if (QAction *a = actions.value(QLatin1String(MAZE_HIDE_TEXT)))
+        a->setChecked(hidden);
+    if (m_chrome)
+        m_chrome->refresh();
 }
 
 void MainWindow::toggleMazeGlass()
@@ -908,8 +979,7 @@ void MainWindow::propertiesChanged()
     if (m_chrome)
     {
         m_chrome->setFrameless(windowFlags().testFlag(Qt::FramelessWindowHint));
-        m_chrome->setLayoutStyle(Properties::Instance()->mazeLayout == 1 ? Maze::Chrome::SideTabs
-                                                                         : Maze::Chrome::TopTabs);
+        m_chrome->setLayoutStyle(Maze::Chrome::layoutFromIndex(Properties::Instance()->mazeLayout));
         m_chrome->setGlass(Properties::Instance()->mazeGlass);
     }
 
@@ -1113,14 +1183,22 @@ bool MainWindow::event(QEvent *event)
 
 void MainWindow::showEvent(QShowEvent* event)
 {
-    if (m_layerWindow && m_dropMode)
-    {
-        const QRect desktop = windowHandle()->screen()->availableGeometry();
-        int hMargin = desktop.width() * (100 - Properties::Instance()->dropWidth) / 200;
-        int vMargin = desktop.height() * (100 - Properties::Instance()->dropHeight) / 100;
-        m_layerWindow->setMargins(QMargins(hMargin, 0, hMargin, vMargin));
-    }
+    applyLayerMargins();
     QMainWindow::showEvent(event);
+}
+
+// The drop-down's size on Wayland: anchored to all four screen edges, with
+// margins that leave the configured share of the screen it is on.
+void MainWindow::applyLayerMargins()
+{
+    if (!m_layerWindow || !m_dropMode || !windowHandle() || !windowHandle()->screen())
+        return;
+    const QRect desktop = windowHandle()->screen()->availableGeometry();
+    const int hMargin = desktop.width() * (100 - Properties::Instance()->dropWidth) / 200;
+    const int vMargin = desktop.height() * (100 - Properties::Instance()->dropHeight) / 100;
+    const QMargins margins(hMargin, 0, hMargin, vMargin);
+    if (m_layerWindow->margins() != margins)
+        m_layerWindow->setMargins(margins);
 }
 
 void MainWindow::newTerminalWindow()

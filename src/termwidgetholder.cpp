@@ -59,6 +59,15 @@ TermWidgetHolder::TermWidgetHolder(TerminalConfig &config, QWidget * parent)
     m_currentTerm = w;
 
     setLayout(lay);
+    updatePaneHeaders();
+}
+
+void TermWidgetHolder::updatePaneHeaders()
+{
+    const auto terms = findChildren<TermWidget*>();
+    const bool show = terms.count() > 1 || Properties::Instance()->mazeLayout == 3;
+    for (TermWidget *t : terms)
+        t->setPaneHeaderVisible(show);
 }
 
 TermWidgetHolder::~TermWidgetHolder() = default;
@@ -264,6 +273,7 @@ void TermWidgetHolder::propertiesChanged()
     const auto ws = findChildren<TermWidget*>();
     for(TermWidget *w : ws)
         w->propertiesChanged();
+    updatePaneHeaders();
 }
 
 void TermWidgetHolder::splitHorizontal(TermWidget * term)
@@ -322,6 +332,7 @@ void TermWidgetHolder::splitCollapse(TermWidget * term)
             parent->widget(0)->setFocus(Qt::OtherFocusReason);
         }
         parent->update();
+        updatePaneHeaders();
     }
     else
         emit finished();
@@ -349,12 +360,16 @@ TermWidget * TermWidgetHolder::split(TermWidget *term, Qt::Orientation orientati
         cfg.setMazeKind(term->impl()->mazeKind());
 
     TermWidget * w = newTerm(cfg);
+    // Maze: a pane split from a hidden one starts hidden too.
+    if (term->isTextHidden())
+        w->setTextHidden(true);
     s->insertWidget(1, w);
     s->setSizes(sizes);
 
     parent->insertWidget(ix, s);
     parent->setSizes(parentSizes);
 
+    updatePaneHeaders();
     w->setFocus(Qt::OtherFocusReason);
     return w;
 }

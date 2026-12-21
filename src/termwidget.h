@@ -28,6 +28,10 @@
 #include <QMimeData>
 #include "dbusaddressable.h"
 
+class QLabel;
+class QTimer;
+namespace Maze { class GlyphButton; }
+
 #ifdef HAVE_LIBCANBERRA
 // forwarded declaration from <canberra.h>
 struct ca_context;
@@ -95,6 +99,13 @@ class TermWidget : public QWidget, public DBusAddressable
     TermWidgetImpl * m_term;
     QVBoxLayout * m_layout;
     QColor m_border;
+    // Maze: the pane header (split panes) and hide mode.
+    QWidget * m_header = nullptr;
+    QLabel * m_headerTitle = nullptr;
+    Maze::GlyphButton * m_hideButton = nullptr;
+    QTimer * m_headerTimer = nullptr;
+    QLabel * m_veil = nullptr;
+    bool m_textHidden = false;
 
     public:
         TermWidget(TerminalConfig &cfg, QWidget * parent=nullptr);
@@ -103,6 +114,14 @@ class TermWidget : public QWidget, public DBusAddressable
         QStringList availableKeyBindings() { return m_term->availableKeyBindings(); }
 
         TermWidgetImpl * impl() { return m_term; }
+
+        // Maze hide mode: blur the terminal so the people around cannot
+        // read it. Typing still works.
+        void setTextHidden(bool hidden);
+        bool isTextHidden() const { return m_textHidden; }
+        // The pane header: program, folder, hide and close buttons. Shown
+        // when the tab is split, and always in the split layout.
+        void setPaneHeaderVisible(bool visible);
 
         #ifdef HAVE_QDBUS
         QDBusObjectPath splitHorizontal(const QHash<QString,QVariant> &termArgs);
@@ -132,10 +151,18 @@ class TermWidget : public QWidget, public DBusAddressable
             return false;
         }
         void paintEvent (QPaintEvent * event) override;
+        void resizeEvent(QResizeEvent * event) override;
+        void showEvent(QShowEvent * event) override;
 
     private slots:
         void term_termGetFocus();
         void term_termLostFocus();
+        void updatePaneHeader();
+
+    private:
+        void placeVeil();
+        QWidget * terminalDisplay() const;
+        void setHeaderActive(bool active);
 };
 
 #endif

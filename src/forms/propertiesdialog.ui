@@ -659,6 +659,16 @@
                <string>On the side (Maze default)</string>
               </property>
              </item>
+             <item>
+              <property name="text">
+               <string>Bottom bar</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>Split panes</string>
+              </property>
+             </item>
             </widget>
            </item>
            <item row="12" column="0" colspan="2">

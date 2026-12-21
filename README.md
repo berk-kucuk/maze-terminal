@@ -23,9 +23,21 @@ privacy and safety features. The shell inside is yours — zsh, bash, fish, unch
   even when your `.zshrc` / `.bashrc` sets `HISTFILE`; fish runs in private mode, and `less`,
   `node`, Python 3.13+, `sqlite3`, `psql`, `mysql` and `redis-cli` keep no history either.
 - **Root warning** — a tab running a root shell or `sudo` is marked `ROOT`.
-- **Maze OLED window, two layouts** — a vertical session list on the side (default), or tabs on
-  top as segments with the terminal in a card and status chips below (☰ → Window → Tabs on the
-  Side, or Preferences → Window → Tabs). The frame is glass: KWin blurs the desktop behind it, the terminal itself stays black.
+- **Hide mode** (`Ctrl+Shift+H`, or the eye button) — blurs the current tab so the people around
+  you cannot read it; typing still works. Each tab has its own: one tab stays hidden while you
+  work in another. In split panes each pane has its own eye too. The drop-down terminal has it
+  as well.
+- **Maze OLED window, four layouts** (☰ → Window → Layout, or Preferences → Window → Tabs):
+  - a vertical session list on the side (default);
+  - tabs on top as segments, with the terminal in a card and status chips below;
+  - a bottom bar: tabs, split and hide buttons and the status in one row under the terminal;
+  - split panes: tabs on top, and every new tab opens as two panes side by side, each with a
+    header (program, folder, hide, close).
+
+  Every layout can split a tab side by side or top and bottom from the header buttons;
+  `Alt`+arrows move between panes.
+
+  The frame is glass: KWin blurs the desktop behind it, the terminal itself stays black.
   ![Tabs on top](screenshots/window.png)
 - **Konsole's font** — the desktop's fixed-width font (Hack 10 on Plasma).
 - **Block characters drawn like Konsole** — `█ ▀ ▄ ░ ▒ ▓` and quadrants fill their cells,

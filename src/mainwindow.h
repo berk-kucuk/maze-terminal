@@ -106,6 +106,7 @@ private:
     LayerShellQt::Window *m_layerWindow;
     QxtGlobalShortcut m_dropShortcut;
     void realign();
+    void applyLayerMargins();
     void setDropShortcut(const QKeySequence& dropShortCut);
     void setDropLockShortCut(const QKeySequence& dropLockShortCut);
 
@@ -127,8 +128,12 @@ private slots:
     void toggleBorderless();
     void toggleTabBar();
     void toggleMenu();
-    void toggleMazeSideTabs();
+    void setMazeLayout(int layout);
     void toggleMazeGlass();
+    void toggleMazeHideText();
+public:
+    bool mazeTabHidden() const;
+private slots:
 
     void showFullscreen(bool fullscreen);
     void setKeepOpen(bool value);

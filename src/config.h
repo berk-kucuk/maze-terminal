@@ -42,6 +42,8 @@
 
 #define SPLIT_HORIZONTAL "Split View Top-Bottom"
 #define SPLIT_VERTICAL "Split View Left-Right"
+#define MAZE_HIDE_TEXT "Maze Hide Text"
+#define MAZE_HIDE_TEXT_SHORTCUT "Ctrl+Shift+H"
 
 #define SUB_COLLAPSE "Collapse Subterminal"
 #define SUB_LEFT "Left Subterminal"

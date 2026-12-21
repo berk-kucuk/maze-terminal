@@ -43,6 +43,14 @@
 #include "qterminalapp.h"
 #include "maze/pasteguard.h"
 #include "maze/pastedialog.h"
+#include "maze/chrome.h"
+
+#include <QDir>
+#include <QGraphicsBlurEffect>
+#include <QHBoxLayout>
+#include <QStyle>
+#include <QLabel>
+#include <QTimer>
 
 #include <QClipboard>
 #include <QFile>
@@ -483,6 +491,46 @@ TermWidget::TermWidget(TerminalConfig &cfg, QWidget *parent)
     setFocusProxy(m_term);
 
     setLayout(m_layout);
+    m_layout->setSpacing(0);
+
+    // Maze: the pane header, hidden until the tab is split.
+    m_header = new QWidget(this);
+    m_header->setObjectName(QStringLiteral("MazePaneHeader"));
+    m_header->setAttribute(Qt::WA_StyledBackground);
+    m_header->setFixedHeight(30);
+    {
+        auto *hl = new QHBoxLayout(m_header);
+        hl->setContentsMargins(12, 0, 4, 0);
+        hl->setSpacing(2);
+        m_headerTitle = new QLabel(m_header);
+        m_headerTitle->setTextFormat(Qt::RichText);
+        hl->addWidget(m_headerTitle, 1);
+        m_hideButton = new Maze::GlyphButton(Maze::GlyphButton::Eye, m_header);
+        m_hideButton->setFixedSize(28, 24);
+        m_hideButton->setCheckable(true);
+        m_hideButton->setFocusPolicy(Qt::NoFocus);
+        m_hideButton->setToolTip(tr("Hide this pane"));
+        connect(m_hideButton, &QAbstractButton::clicked, this, [this] { setTextHidden(!m_textHidden); });
+        hl->addWidget(m_hideButton);
+        auto *close = new Maze::GlyphButton(Maze::GlyphButton::Close, m_header);
+        close->setFixedSize(28, 24);
+        close->setFocusPolicy(Qt::NoFocus);
+        close->setToolTip(tr("Close this pane"));
+        connect(close, &QAbstractButton::clicked, this, [this] { emit splitCollapse(this); });
+        hl->addWidget(close);
+    }
+    m_header->hide();
+    m_headerTimer = new QTimer(this);
+    m_headerTimer->setInterval(1000);
+    connect(m_headerTimer, &QTimer::timeout, this, &TermWidget::updatePaneHeader);
+    m_layout->addWidget(m_header);
+
+    // Maze: the note shown over a hidden terminal. Not a child of the
+    // terminal, so the blur does not take it too.
+    m_veil = new QLabel(tr("Hidden — typing still works"), this);
+    m_veil->setObjectName(QStringLiteral("MazeVeil"));
+    m_veil->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_veil->hide();
 
     m_layout->addWidget(m_term);
     const auto objs = m_term->children();
@@ -518,6 +566,7 @@ void TermWidget::propertiesChanged()
 void TermWidget::term_termGetFocus()
 {
     m_border = palette().color(QPalette::Highlight);
+    setHeaderActive(true);
     emit termGetFocus(this);
     update();
 }
@@ -525,7 +574,119 @@ void TermWidget::term_termGetFocus()
 void TermWidget::term_termLostFocus()
 {
     m_border = palette().color(QPalette::Window);
+    setHeaderActive(false);
     update();
+}
+
+void TermWidget::setHeaderActive(bool active)
+{
+    if (m_header->property("active").toBool() == active)
+        return;
+    m_header->setProperty("active", active);
+    m_header->style()->unpolish(m_header);
+    m_header->style()->polish(m_header);
+    const auto labels = m_header->findChildren<QLabel *>();
+    for (QLabel *l : labels)
+    {
+        l->style()->unpolish(l);
+        l->style()->polish(l);
+    }
+}
+
+void TermWidget::setTextHidden(bool hidden)
+{
+    if (m_textHidden == hidden)
+        return;
+    m_textHidden = hidden;
+    if (hidden)
+    {
+        // On the display itself: on the QTermWidget around it the effect
+        // does not reach the text.
+        QWidget *display = terminalDisplay();
+        auto *blur = new QGraphicsBlurEffect(display);
+        blur->setBlurRadius(18);
+        blur->setBlurHints(QGraphicsBlurEffect::PerformanceHint);
+        display->setGraphicsEffect(blur);   // takes ownership
+        display->update();
+        placeVeil();
+        m_veil->show();
+        m_veil->raise();
+    }
+    else
+    {
+        QWidget *display = terminalDisplay();
+        display->setGraphicsEffect(nullptr);
+        display->update();
+        m_veil->hide();
+    }
+    m_hideButton->setChecked(hidden);
+    m_hideButton->setGlyph(hidden ? Maze::GlyphButton::EyeOff : Maze::GlyphButton::Eye);
+    m_hideButton->setToolTip(hidden ? tr("Show this pane") : tr("Hide this pane"));
+}
+
+// The widget that draws the text: qtermwidget's TerminalDisplay.
+QWidget *TermWidget::terminalDisplay() const
+{
+    const auto children = m_term->findChildren<QWidget *>();
+    for (QWidget *w : children)
+        if (QByteArray(w->metaObject()->className()).endsWith("TerminalDisplay"))
+            return w;
+    return m_term;
+}
+
+void TermWidget::placeVeil()
+{
+    m_veil->adjustSize();
+    const QRect area = m_term->geometry();
+    m_veil->move(area.center() - QPoint(m_veil->width() / 2, m_veil->height() / 2));
+}
+
+void TermWidget::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (m_veil->isVisible())
+        placeVeil();
+}
+
+void TermWidget::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    if (m_veil->isVisible())
+        QTimer::singleShot(0, this, &TermWidget::placeVeil);
+}
+
+void TermWidget::setPaneHeaderVisible(bool visible)
+{
+    m_header->setVisible(visible);
+    if (visible)
+    {
+        updatePaneHeader();
+        m_headerTimer->start();
+    }
+    else
+    {
+        m_headerTimer->stop();
+    }
+}
+
+void TermWidget::updatePaneHeader()
+{
+    const QString dir = m_term->workingDirectory();
+    const QString home = QDir::homePath();
+    QString shown = dir;
+    if (dir == home || dir.startsWith(home + QLatin1Char('/')))
+        shown = QLatin1Char('~') + dir.mid(home.size());
+    QString program;
+    const int pid = m_term->getForegroundProcessId();
+    if (pid > 0)
+    {
+        QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
+        if (comm.open(QIODevice::ReadOnly))
+            program = QString::fromLocal8Bit(comm.readAll()).trimmed();
+    }
+    const QString text = QStringLiteral("<b>%1</b>&nbsp;&nbsp;%2").arg(program.toHtmlEscaped(), shown.toHtmlEscaped());
+    if (m_headerTitle->text() != text)
+        m_headerTitle->setText(text);
 }
 
 void TermWidget::paintEvent (QPaintEvent *)

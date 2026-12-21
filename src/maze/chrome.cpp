@@ -9,6 +9,8 @@
 
 #include "chrome.h"
 
+#include <tuple>
+
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -219,7 +221,23 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 
 QDockWidget { color: #9a9a9a; }
 QDockWidget::title { background: #000000; padding: 6px; border-bottom: 1px solid #141414; }
-QSplitter::handle { background: #141414; })";
+QSplitter::handle { background: #141414; }
+
+/* Split panes: a thin header over each terminal, and the gap between them. */
+#MazePaneHeader { background: #000000; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+#MazePaneHeader QLabel { color: #6e6e74; font-size: 8.5pt; }
+#MazePaneHeader[active="true"] QLabel { color: #d8d8dc; }
+#MazeCard QSplitter::handle { background: rgba(255, 255, 255, 0.10); }
+
+/* Hide mode: the note over a blurred terminal. */
+QLabel#MazeVeil {
+    background: rgba(12, 12, 14, 0.92);
+    color: #f2f2f4;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    padding: 8px 16px;
+    font-size: 9pt;
+})";
 
 void drawPill(QPainter &p, const QRectF &r, const QString &text, bool solid, int pixelSize = 9)
 {
@@ -323,6 +341,8 @@ GlyphButton::GlyphButton(Glyph glyph, QWidget *parent)
 
 void GlyphButton::setGlyph(Glyph glyph)
 {
+    if (m_glyph == glyph)
+        return;
     m_glyph = glyph;
     update();
 }
@@ -358,8 +378,9 @@ void GlyphButton::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF box = QRectF(rect()).adjusted(1, 1, -1, -1);
     const bool closeHover = m_glyph == Close && m_hover;
+    const bool on = isCheckable() && isChecked();
     p.setPen(m_framed ? QPen(QColor(255, 255, 255, 26), 1) : Qt::NoPen);
-    if (closeHover)
+    if (closeHover || on)
         p.setBrush(kText);
     else if (m_hover || isDown())
         p.setBrush(QColor(255, 255, 255, isDown() ? 12 : 22));
@@ -367,7 +388,7 @@ void GlyphButton::paintEvent(QPaintEvent *)
         p.setBrush(m_framed ? QColor(255, 255, 255, 8) : QColor(Qt::transparent));
     p.drawRoundedRect(box, 9, 9);
 
-    QColor ink = closeHover ? QColor(Qt::black) : (m_hover ? kText : QColor(0xbd, 0xbd, 0xc2));
+    QColor ink = (closeHover || on) ? QColor(Qt::black) : (m_hover ? kText : QColor(0xbd, 0xbd, 0xc2));
     if (!isEnabled())
         ink = QColor(0x4a, 0x4a, 0x4a);
     QPen pen(ink, 1.3);
@@ -410,6 +431,27 @@ void GlyphButton::paintEvent(QPaintEvent *)
         case Close:
             p.drawLine(QPointF(c.x() - 5, c.y() - 5), QPointF(c.x() + 5, c.y() + 5));
             p.drawLine(QPointF(c.x() + 5, c.y() - 5), QPointF(c.x() - 5, c.y() + 5));
+            break;
+        case Eye:
+        case EyeOff:
+        {
+            QPainterPath eye;
+            eye.moveTo(c.x() - 7, c.y());
+            eye.quadTo(c.x(), c.y() - 7, c.x() + 7, c.y());
+            eye.quadTo(c.x(), c.y() + 7, c.x() - 7, c.y());
+            p.drawPath(eye);
+            p.drawEllipse(c, 2.2, 2.2);
+            if (m_glyph == EyeOff)
+                p.drawLine(QPointF(c.x() - 6, c.y() + 6), QPointF(c.x() + 6, c.y() - 6));
+            break;
+        }
+        case SplitSide:
+            p.drawRoundedRect(QRectF(c.x() - 7, c.y() - 6, 14, 12), 2, 2);
+            p.drawLine(QPointF(c.x(), c.y() - 6), QPointF(c.x(), c.y() + 6));
+            break;
+        case SplitDown:
+            p.drawRoundedRect(QRectF(c.x() - 7, c.y() - 6, 14, 12), 2, 2);
+            p.drawLine(QPointF(c.x() - 7, c.y()), QPointF(c.x() + 7, c.y()));
             break;
     }
 }
@@ -801,7 +843,7 @@ QWidget *Chrome::buildWindowButtons(QList<QAbstractButton *> &maximizeButtons)
     auto *minimize = new GlyphButton(GlyphButton::Minimize, box);
     auto *maximize = new GlyphButton(GlyphButton::Maximize, box);
     auto *close = new GlyphButton(GlyphButton::Close, box);
-    connect(minimize, &QAbstractButton::clicked, m_window, &QWidget::showMinimized);
+    connect(minimize, &QAbstractButton::clicked, this, &Chrome::minimize);
     connect(maximize, &QAbstractButton::clicked, this, &Chrome::toggleMaximized);
     connect(close, &QAbstractButton::clicked, m_window, &QWidget::close);
     l->addWidget(minimize);
@@ -837,6 +879,27 @@ void Chrome::newTab(const char *name)
 {
     if (QAction *a = m_hooks.action(name))
         a->trigger();
+}
+
+// A header button that runs one of the window's actions.
+GlyphButton *Chrome::actionButton(QWidget *parent, GlyphButton::Glyph glyph, const char *action, const QString &tip)
+{
+    auto *b = new GlyphButton(glyph, parent);
+    b->setFixedSize(34, 34);
+    b->setToolTip(tip);
+    connect(b, &QAbstractButton::clicked, this, [this, action] { newTab(action); refresh(); });
+    return b;
+}
+
+Chrome::Layout Chrome::layoutFromIndex(int index)
+{
+    switch (index)
+    {
+        case 1: return SideTabs;
+        case 2: return BottomBar;
+        case 3: return SplitPanes;
+        default: return TopTabs;
+    }
 }
 
 Chrome::Chrome(QMainWindow *window, QWidget *terminals, const QList<QMenu *> &menus, Hooks hooks)
@@ -884,6 +947,19 @@ Chrome::Chrome(QMainWindow *window, QWidget *terminals, const QList<QMenu *> &me
         l->addWidget(plus);
         l->addWidget(more);
         l->addStretch(1);
+        auto *splitSide = actionButton(m_topHeader, GlyphButton::SplitSide, "Split View Left-Right", tr("Split side by side"));
+        auto *splitDown = actionButton(m_topHeader, GlyphButton::SplitDown, "Split View Top-Bottom", tr("Split top and bottom"));
+        auto *hide = actionButton(m_topHeader, GlyphButton::Eye, "Maze Hide Text", tr("Hide the terminal text"));
+        hide->setCheckable(true);
+        m_hideButtons << hide;
+        l->addWidget(splitSide);
+        l->addWidget(splitDown);
+        l->addWidget(hide);
+        m_barChipProgram = chip(m_topHeader);
+        m_barChipSize = chip(m_topHeader);
+        l->addSpacing(4);
+        l->addWidget(m_barChipProgram);
+        l->addWidget(m_barChipSize);
         m_topMenuButton = menuButton(m_topHeader);
         l->addWidget(m_topMenuButton);
         l->addWidget(buildWindowButtons(m_maximizeButtons));
@@ -936,6 +1012,19 @@ Chrome::Chrome(QMainWindow *window, QWidget *terminals, const QList<QMenu *> &me
         m_crumb->setProperty("mazeDrag", true);
         l->addWidget(m_crumb);
         l->addStretch(1);
+        // Splitting works in every layout: the same two buttons here.
+        for (auto [glyph, action, tip] : {std::tuple{GlyphButton::SplitSide, "Split View Left-Right", tr("Split side by side")},
+                                          std::tuple{GlyphButton::SplitDown, "Split View Top-Bottom", tr("Split top and bottom")}})
+        {
+            auto *b = actionButton(m_sideTop, glyph, action, tip);
+            b->setFixedSize(34, 30);
+            l->addWidget(b);
+        }
+        auto *hide = actionButton(m_sideTop, GlyphButton::Eye, "Maze Hide Text", tr("Hide the terminal text"));
+        hide->setCheckable(true);
+        hide->setFixedSize(34, 30);
+        m_hideButtons << hide;
+        l->addWidget(hide);
         m_sideMenuButton = menuButton(m_sideTop);
         l->addWidget(m_sideMenuButton);
         l->addWidget(buildWindowButtons(m_maximizeButtons));
@@ -1053,7 +1142,10 @@ void Chrome::setDropDown(QWidget *lockButton)
 void Chrome::setLayoutStyle(Layout layout)
 {
     m_layout = layout;
-    const bool top = layout == TopTabs;
+    const bool top = layout != SideTabs;   // the card layouts: top, bottom, split
+    // The bottom bar is the top header moved under the card.
+    m_rootLayout->removeWidget(m_topHeader);
+    m_rootLayout->insertWidget(layout == BottomBar ? m_rootLayout->indexOf(m_cardRow) + 1 : 0, m_topHeader);
     if (top)
         m_cardLayout->addWidget(m_terminals);
     else
@@ -1078,18 +1170,24 @@ void Chrome::setLayoutStyle(Layout layout)
 // terminal, edge to edge.
 void Chrome::applyVisibility()
 {
-    const bool top = m_layout == TopTabs;
+    const bool top = m_layout != SideTabs;
+    const bool bottom = m_layout == BottomBar;
     const bool full = m_window->isFullScreen();
     m_topHeader->setVisible(top && !full);
     m_cardRow->setVisible(top);
-    m_topFooter->setVisible(top && !full && !m_dropDown);
+    m_topFooter->setVisible(top && !bottom && !full && !m_dropDown);
     m_sideTop->setVisible(!top && !full);
     m_sideMiddle->setVisible(!top);
     m_side->setVisible(!full);
     m_sideStatus->setVisible(!top && !full && !m_dropDown);
+    m_barChipProgram->setVisible(bottom);
+    m_barChipSize->setVisible(bottom);
 
-    // The drop-down has no footer: a margin under the card instead.
-    m_cardRowLayout->setContentsMargins(full ? 0 : 12, 0, full ? 0 : 12, m_dropDown && !full ? 12 : 0);
+    // The drop-down has no footer: a margin under the card instead. The
+    // bottom bar has its header under the card: a margin over it instead.
+    const int cardTop = bottom && !full ? 12 : 0;
+    const int cardBottom = m_dropDown && !bottom && !full ? 12 : 0;
+    m_cardRowLayout->setContentsMargins(full ? 0 : 12, cardTop, full ? 0 : 12, cardBottom);
     // Tabs on the side: without the status bar the terminal would reach the
     // window's bottom-right corner and cover its rounding with a square one.
     m_sideTermLayout->setContentsMargins(0, 0, 0, m_dropDown && !full ? kRadius : 0);
@@ -1136,13 +1234,29 @@ void Chrome::refresh()
         m_sessions->setTabs(tabs, current);
     }
 
+    const bool hidden = m_hooks.textHidden && m_hooks.textHidden();
+    for (GlyphButton *b : std::as_const(m_hideButtons))
+    {
+        // A click flips the button itself before the action runs: always
+        // follow the window's state, not the button's.
+        b->setChecked(hidden);
+        b->setGlyph(hidden ? GlyphButton::EyeOff : GlyphButton::Eye);
+        b->setToolTip(hidden ? tr("Show the terminal text") : tr("Hide the terminal text"));
+    }
+
     const StatusInfo s = m_hooks.status();
     auto set = [](QLabel *l, const QString &text) {
         l->setVisible(!text.isEmpty());
         if (l->text() != text)
             l->setText(text);
     };
-    if (m_layout == TopTabs)
+    if (m_layout == BottomBar)
+    {
+        set(m_barChipProgram, s.program.isEmpty() ? QString()
+            : QStringLiteral("<span style='color:#f2f2f4'>●</span>&nbsp; <b style='color:#f2f2f4'>%1</b>").arg(s.program.toHtmlEscaped()));
+        set(m_barChipSize, s.size);
+    }
+    if (m_layout != SideTabs)
     {
         set(m_chipMode, s.mode);
         set(m_chipProgram, s.program.isEmpty() ? QString()
@@ -1167,6 +1281,28 @@ void Chrome::refresh()
         right << s.size;
         set(m_sideStatusRight, right.join(QStringLiteral("  ·  ")));
     }
+}
+
+// KWin's minimize animation (Magic Lamp, Squash) bends the window but not
+// its blur region: the blur would stay where the window was and trail it
+// like a second window. Take the blur away first, let a frame carry that to
+// the compositor, then minimize. It stays away until the window is active
+// again: on Wayland Qt never learns the window is minimized for good, and
+// the configure events, moves and resizes that come while KWin animates it
+// would otherwise put the blur back halfway through.
+void Chrome::minimize()
+{
+#ifdef HAVE_KWINDOWSYSTEM
+    if (m_glass)
+    {
+        m_minimizing = true;
+        updateBlur();
+        m_window->repaint();   // commit the surface: blur state rides on it
+        QTimer::singleShot(30, m_window, &QWidget::showMinimized);
+        return;
+    }
+#endif
+    m_window->showMinimized();
 }
 
 void Chrome::toggleMaximized()
@@ -1253,7 +1389,7 @@ void Chrome::updateBlur()
     QWindow *h = m_window->windowHandle();
     if (!h)
         return;
-    if (!m_glass)
+    if (!m_glass || m_minimizing || m_window->isMinimized())
     {
         KWindowEffects::enableBlurBehind(h, false);
         return;
@@ -1299,6 +1435,12 @@ bool Chrome::eventFilter(QObject *obj, QEvent *event)
     {
         if (type == QEvent::WindowStateChange)
             syncWindowState();
+        else if (type == QEvent::WindowActivate && m_minimizing)
+        {
+            // Restored and focused: the glass comes back.
+            m_minimizing = false;
+            updateBlur();
+        }
         else if (type == QEvent::Resize || type == QEvent::Show || type == QEvent::Move)
         {
             // Tiling comes with a resize (or, on X11, a move) but no state

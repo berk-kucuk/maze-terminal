@@ -273,6 +273,13 @@ int TabWidget::addNewTab(TerminalConfig config)
     switchTab(index);
     console->setInitialFocus();
 
+    // Maze: the split layout opens every new tab as two panes side by side.
+    if (Properties::Instance()->mazeLayout == 3)
+    {
+        console->splitVertical(console->currentTerminal());
+        console->setInitialFocus();
+    }
+
     showHideTabBar();
 
     return index;
